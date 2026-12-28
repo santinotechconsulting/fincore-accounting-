@@ -30,6 +30,19 @@ import {
   runComplianceValidation,
 } from './lib/accountingEngine';
 import { getFrameworkDisplayName } from './data/frameworksCatalog';
+import {
+  buildDemoBundle,
+  buildDemoOrganizations,
+  clearDemoSession,
+  DEMO_EXPIRY_LABEL,
+  DEMO_LOGIN_EMAIL,
+  getDemoTimeRemaining,
+  hasActiveDemoSession,
+  isDemoExpired,
+  saveDemoSession,
+  validateDemoCredentials,
+  validateDemoToken,
+} from './lib/demoAccess';
 import { AppSection, Organization } from './types/accounting';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthLanding } from './components/AuthLanding';
@@ -84,6 +97,10 @@ function FinCoreApp() {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
+  const [demoOpenFromUrl, setDemoOpenFromUrl] = useState(false);
+
   const [loadingOrgs, setLoadingOrgs] = useState(false);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
@@ -100,7 +117,38 @@ function FinCoreApp() {
     [organizations, activeOrgId]
   );
 
+  const enterDemoSandbox = useCallback(() => {
+    const demoOrgs = buildDemoOrganizations();
+    saveDemoSession();
+    setDemoMode(true);
+    setDemoError(null);
+    setDataError(null);
+    setOrganizations(demoOrgs);
+    setActiveOrgId(demoOrgs[0].id);
+    setBundle(buildDemoBundle(demoOrgs[0]));
+    setShowOnboarding(false);
+    setSection('dashboard');
+  }, []);
+
+  const exitDemoSandbox = useCallback((message?: string) => {
+    clearDemoSession();
+    setDemoMode(false);
+    setOrganizations([]);
+    setActiveOrgId(null);
+    setBundle(EMPTY_BUNDLE);
+    setShowOnboarding(false);
+    setSection('dashboard');
+    if (message) setDemoError(message);
+  }, []);
+
   const refreshOrgs = useCallback(async (preferredOrgId?: string) => {
+    if (demoMode) {
+      const demoOrgs = buildDemoOrganizations();
+      setOrganizations(demoOrgs);
+      const next = preferredOrgId && demoOrgs.some((o) => o.id === preferredOrgId) ? preferredOrgId : demoOrgs[0].id;
+      setActiveOrgId(next);
+      return;
+    }
     setLoadingOrgs(true);
     setDataError(null);
     try {
@@ -122,11 +170,18 @@ function FinCoreApp() {
     } finally {
       setLoadingOrgs(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const refreshBundle = useCallback(async (orgId?: string) => {
     const targetId = orgId || activeOrg?.id;
     if (!targetId) return;
+    if (demoMode) {
+      const targetOrg = buildDemoOrganizations().find((o) => o.id === targetId);
+      if (targetOrg) {
+        setBundle(buildDemoBundle(targetOrg));
+      }
+      return;
+    }
     setLoadingBundle(true);
     setDataError(null);
     try {
@@ -141,7 +196,7 @@ function FinCoreApp() {
     } finally {
       setLoadingBundle(false);
     }
-  }, [activeOrg?.id]);
+  }, [activeOrg?.id, demoMode]);
 
   const refreshAll = useCallback(async () => {
     await refreshOrgs(activeOrg?.id);
@@ -150,18 +205,61 @@ function FinCoreApp() {
     }
   }, [activeOrg?.id, refreshBundle, refreshOrgs]);
 
+  // Check ?demo= URL link or existing valid demo session on initial mount.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlDemoToken = params.get('demo');
+    if (urlDemoToken !== null) {
+      params.delete('demo');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+      const res = validateDemoToken(urlDemoToken);
+      if (res.ok) {
+        enterDemoSandbox();
+      } else {
+        setDemoOpenFromUrl(true);
+        setDemoError(
+          res.reason === 'expired'
+            ? `This 14-day demo link expired on ${DEMO_EXPIRY_LABEL} and is no longer usable.`
+            : 'Invalid demo access link. Please check your credentials.'
+        );
+      }
+      return;
+    }
+    if (hasActiveDemoSession()) {
+      enterDemoSandbox();
+    }
+  }, [enterDemoSandbox]);
+
+  // Enforce expiration even if a demo session stays open in a browser tab.
+  useEffect(() => {
+    if (!demoMode) return;
+    const timer = window.setInterval(() => {
+      if (isDemoExpired()) {
+        exitDemoSandbox(
+          `Your 14-day demo access expired on ${DEMO_EXPIRY_LABEL} and is no longer usable.`
+        );
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [demoMode, exitDemoSandbox]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setUser(fbUser);
       setAuthReady(true);
       if (fbUser) {
+        clearDemoSession();
+        setDemoMode(false);
+        setDemoError(null);
         try {
           const profile = await ensureUserProfile(fbUser);
           await refreshOrgs(profile.activeOrgId);
         } catch (err) {
           setAuthError(err instanceof Error ? err.message : 'Unable to initialize profile.');
         }
-      } else {
+      } else if (!hasActiveDemoSession()) {
         setOrganizations([]);
         setActiveOrgId(null);
         setBundle(EMPTY_BUNDLE);
@@ -171,10 +269,10 @@ function FinCoreApp() {
   }, [refreshOrgs]);
 
   useEffect(() => {
-    if (authReady && user && activeOrg?.id) {
+    if (authReady && (user || demoMode) && activeOrg?.id) {
       refreshBundle(activeOrg.id);
     }
-  }, [authReady, user, activeOrg?.id, refreshBundle]);
+  }, [authReady, user, demoMode, activeOrg?.id, refreshBundle]);
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -188,7 +286,24 @@ function FinCoreApp() {
     }
   };
 
+  const handleDemoSignIn = (email: string, code: string) => {
+    const res = validateDemoCredentials(email, code);
+    if (!res.ok) {
+      setDemoError(
+        res.reason === 'expired'
+          ? `This 14-day demo login expired on ${DEMO_EXPIRY_LABEL} and is no longer usable.`
+          : 'Invalid demo email or access code.'
+      );
+      return;
+    }
+    enterDemoSandbox();
+  };
+
   const handleSignOut = async () => {
+    if (demoMode) {
+      exitDemoSandbox();
+      return;
+    }
     await signOut(auth);
     setShowOnboarding(false);
     setSection('dashboard');
@@ -198,7 +313,7 @@ function FinCoreApp() {
     setActiveOrgId(orgId);
     setSection('dashboard');
     setMobileMenuOpen(false);
-    if (user) {
+    if (user && !demoMode) {
       await updateActiveOrg(user.uid, orgId);
     }
   };
@@ -250,8 +365,17 @@ function FinCoreApp() {
     );
   }
 
-  if (!user) {
-    return <AuthLanding onSignIn={handleSignIn} signingIn={signingIn} error={authError} />;
+  if (!user && !demoMode) {
+    return (
+      <AuthLanding
+        onSignIn={handleSignIn}
+        onDemoSignIn={handleDemoSignIn}
+        signingIn={signingIn}
+        error={authError}
+        demoError={demoError}
+        initialShowDemo={demoOpenFromUrl}
+      />
+    );
   }
 
   if (loadingOrgs && organizations.length === 0) {
@@ -262,7 +386,7 @@ function FinCoreApp() {
     );
   }
 
-  if (organizations.length === 0 || showOnboarding) {
+  if (!demoMode && (organizations.length === 0 || showOnboarding)) {
     return (
       <OnboardingWizard
         isFirstOrg={organizations.length === 0}
@@ -276,7 +400,11 @@ function FinCoreApp() {
     return null;
   }
 
-  const userName = user.displayName || user.email?.split('@')[0] || 'Accountant';
+  const userName = demoMode
+    ? 'Demo Evaluator'
+    : user?.displayName || user?.email?.split('@')[0] || 'Accountant';
+  const userEmailDisplay = demoMode ? DEMO_LOGIN_EMAIL : user?.email || '';
+  const demoRemaining = demoMode ? getDemoTimeRemaining() : null;
   const currentNavLabel = NAV_ITEMS.find((n) => n.id === section)?.label || 'Dashboard';
 
   return (
@@ -331,12 +459,12 @@ function FinCoreApp() {
         {/* User Footer */}
         <div className="p-4 border-t border-slate-800 text-xs">
           <div className="text-slate-200 font-medium truncate">{userName}</div>
-          <div className="text-slate-400 truncate mt-0.5">{user.email}</div>
+          <div className="text-slate-400 truncate mt-0.5">{userEmailDisplay}</div>
           <button
             onClick={handleSignOut}
             className="mt-3 inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign out
+            <LogOut className="w-3.5 h-3.5" /> {demoMode ? 'Exit Demo' : 'Sign out'}
           </button>
         </div>
       </aside>
@@ -399,13 +527,29 @@ function FinCoreApp() {
               <span>{currentNavLabel}</span>
             </div>
           </div>
-          <button
-            onClick={() => setShowOnboarding(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" /> New Organization
-          </button>
+          {!demoMode && (
+            <button
+              onClick={() => setShowOnboarding(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Organization
+            </button>
+          )}
         </header>
+
+        {demoMode && demoRemaining && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 no-print">
+            <span>
+              <strong>Demo Evaluation Sandbox (View-Only)</strong> — Expires {DEMO_EXPIRY_LABEL} ({demoRemaining.label}). Sign in with Google to save live records.
+            </span>
+            <button
+              onClick={handleSignOut}
+              className="font-semibold underline hover:text-amber-900 cursor-pointer whitespace-nowrap"
+            >
+              Exit Demo
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8 max-w-7xl w-full mx-auto">
           {dataError && (
@@ -496,7 +640,7 @@ function FinCoreApp() {
                 />
               )}
               {section === 'standards' && (
-                <StandardsLibraryView userEmail={user.email || ''} />
+                <StandardsLibraryView userEmail={userEmailDisplay} />
               )}
               {section === 'switching' && (
                 <FrameworkSwitchingView
