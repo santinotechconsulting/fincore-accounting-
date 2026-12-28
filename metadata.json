@@ -1,0 +1,6 @@
+{
+  "name": "FinCore Accounting",
+  "description": "Multi-framework institutional accounting platform supporting OHADA/SYSCOHADA, UK GAAP (FRS 102/105), UK-adopted IFRS, IFRS/IAS, and custom frameworks with Multi-GAAP reconciliation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

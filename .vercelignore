@@ -1,0 +1,7 @@
+.aistudio
+public/assets/aistudio
+security_spec.md
+*.log
+.env
+.env.local
+.env.*.local

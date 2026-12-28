@@ -1,0 +1,596 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "professionalTitle": { "type": "string", "maxLength": 120 },
+        "activeOrgId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "AccountingFramework": {
+      "title": "AccountingFramework",
+      "description": "Master catalog record for a supported accounting framework.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "jurisdictionScope": { "type": "string", "maxLength": 240 },
+        "issuingBody": { "type": "string", "maxLength": 160 },
+        "isParentFramework": { "type": "boolean" },
+        "parentFrameworkId": { "type": "string", "maxLength": 64 },
+        "currentVersion": { "type": "string", "maxLength": 40 },
+        "isCatalog": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "shortName", "description", "isCatalog", "updatedAt"]
+    },
+    "AccountingStandard": {
+      "title": "AccountingStandard",
+      "description": "Master standards library entry with effective dates and rule definitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "reference": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "applicablePeriods": { "type": "string", "maxLength": 160 },
+        "supersededStatus": { "type": "string", "enum": ["active", "upcoming", "superseded", "amended"] },
+        "accountingTreatment": { "type": "string", "maxLength": 1000 },
+        "recognitionRules": { "type": "string", "maxLength": 1000 },
+        "measurementRules": { "type": "string", "maxLength": 1000 },
+        "disclosureRequirements": { "type": "string", "maxLength": 1000 },
+        "implementationNotes": { "type": "string", "maxLength": 1000 },
+        "version": { "type": "string", "maxLength": 32 },
+        "sourceType": { "type": "string", "enum": ["official_standard", "internal_policy"] },
+        "isCatalog": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "frameworkId", "reference", "name", "supersededStatus", "sourceType", "isCatalog", "updatedAt"]
+    },
+    "FrameworkVersion": {
+      "title": "FrameworkVersion",
+      "description": "Version control record for an accounting framework or standard release.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "versionNumber": { "type": "string", "maxLength": 32 },
+        "releaseDate": { "type": "string", "maxLength": 32 },
+        "summary": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["current", "upcoming", "archived"] },
+        "isCatalog": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "frameworkId", "versionNumber", "releaseDate", "status", "isCatalog", "updatedAt"]
+    },
+    "StandardEffectiveDate": {
+      "title": "StandardEffectiveDate",
+      "description": "Effective-dated transition timeline record for standards updates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "standardReference": { "type": "string", "maxLength": 64 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "effectiveFrom": { "type": "string", "maxLength": 32 },
+        "earlyAdoptionAllowed": { "type": "boolean" },
+        "changeSummary": { "type": "string", "maxLength": 800 },
+        "impactLevel": { "type": "string", "enum": ["high", "medium", "low"] },
+        "isCatalog": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "standardReference", "frameworkId", "effectiveFrom", "impactLevel", "isCatalog", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Tenant organization entity operating under an independent accounting framework.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "legalForm": { "type": "string", "maxLength": 80 },
+        "registrationNumber": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "regulatoryJurisdiction": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "functionalCurrency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "presentationCurrency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "fiscalYear": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "fiscalYearStart": { "type": "string", "maxLength": 16 },
+        "fiscalYearEnd": { "type": "string", "maxLength": 16 },
+        "reportingPeriod": { "type": "string", "maxLength": 64 },
+        "taxRegime": { "type": "string", "maxLength": 120 },
+        "statementFormat": { "type": "string", "maxLength": 120 },
+        "coaTemplate": { "type": "string", "maxLength": 120 },
+        "primaryFrameworkId": { "type": "string", "enum": ["ohada_syscohada", "uk_gaap", "uk_adopted_ifrs", "ifrs", "ias_component", "custom"] },
+        "frameworkVariant": { "type": "string", "maxLength": 64 },
+        "earlyAdoptIfrs18": { "type": "boolean" },
+        "hasSampleData": { "type": "boolean" },
+        "onboardingComplete": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "country", "regulatoryJurisdiction", "functionalCurrency", "presentationCurrency", "fiscalYear", "primaryFrameworkId", "frameworkVariant", "onboardingComplete", "createdAt", "updatedAt"]
+    },
+    "OrganizationFramework": {
+      "title": "OrganizationFramework",
+      "description": "Active or historical accounting framework assignment for an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "enum": ["ohada_syscohada", "uk_gaap", "uk_adopted_ifrs", "ifrs", "ias_component", "custom"] },
+        "variant": { "type": "string", "maxLength": 64 },
+        "isPrimary": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "secondary_reporting", "historical", "pending_activation"] },
+        "effectiveFrom": { "type": "string", "maxLength": 32 },
+        "effectiveTo": { "type": "string", "maxLength": 32 },
+        "fiscalYear": { "type": "string", "maxLength": 16 },
+        "version": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "variant", "isPrimary", "status", "effectiveFrom", "createdAt", "updatedAt"]
+    },
+    "FrameworkConfiguration": {
+      "title": "FrameworkConfiguration",
+      "description": "Organization-specific framework configuration profile covering recognition, measurement, and presentation rules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "variant": { "type": "string", "maxLength": 64 },
+        "numberingStructure": { "type": "string", "maxLength": 160 },
+        "statementFormat": { "type": "string", "maxLength": 160 },
+        "journalConfiguration": { "type": "string", "maxLength": 400 },
+        "recognitionRules": { "type": "string", "maxLength": 600 },
+        "measurementRules": { "type": "string", "maxLength": 600 },
+        "depreciationPolicy": { "type": "string", "maxLength": 400 },
+        "inventoryRules": { "type": "string", "maxLength": 400 },
+        "revenueRecognition": { "type": "string", "maxLength": 400 },
+        "leaseAccounting": { "type": "string", "maxLength": 400 },
+        "provisionAccounting": { "type": "string", "maxLength": 400 },
+        "impairmentRules": { "type": "string", "maxLength": 400 },
+        "consolidationRules": { "type": "string", "maxLength": 400 },
+        "disclosureRequirements": { "type": "string", "maxLength": 600 },
+        "deferredTaxPolicy": { "type": "string", "maxLength": 400 },
+        "employeeBenefitsPolicy": { "type": "string", "maxLength": 400 },
+        "financialInstrumentsPolicy": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "variant", "statementFormat", "updatedAt"]
+    },
+    "ChartOfAccount": {
+      "title": "ChartOfAccount",
+      "description": "Framework-specific Chart of Accounts entry supporting hierarchy, activation, and historical preservation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "classification": { "type": "string", "enum": ["asset", "liability", "equity", "revenue", "expense", "off_balance", "analytical"] },
+        "classLabel": { "type": "string", "maxLength": 100 },
+        "statementCategory": { "type": "string", "maxLength": 120 },
+        "cashFlowCategory": { "type": "string", "enum": ["operating", "investing", "financing", "cash", "none"] },
+        "parentCode": { "type": "string", "maxLength": 24 },
+        "normalBalance": { "type": "string", "enum": ["debit", "credit"] },
+        "isActive": { "type": "boolean" },
+        "isRequired": { "type": "boolean" },
+        "isCustom": { "type": "boolean" },
+        "historical": { "type": "boolean" },
+        "openingBalance": { "type": "number" },
+        "priorPeriodBalance": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "description": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "code", "name", "classification", "normalBalance", "isActive", "isRequired", "createdAt", "updatedAt"]
+    },
+    "AccountMapping": {
+      "title": "AccountMapping",
+      "description": "Cross-framework account mapping linking a source account to an equivalent reporting category in a target framework.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceFrameworkId": { "type": "string", "maxLength": 64 },
+        "sourceAccountCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "sourceAccountName": { "type": "string", "maxLength": 180 },
+        "targetFrameworkId": { "type": "string", "maxLength": 64 },
+        "targetAccountCode": { "type": "string", "maxLength": 24 },
+        "targetCategory": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "mappingQuality": { "type": "string", "enum": ["exact", "partial", "reclassification", "recognition_difference", "unmapped"] },
+        "treatmentNote": { "type": "string", "maxLength": 600 },
+        "standardRef": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "sourceFrameworkId", "sourceAccountCode", "targetFrameworkId", "targetCategory", "mappingQuality", "updatedAt"]
+    },
+    "AccountingRule": {
+      "title": "AccountingRule",
+      "description": "Framework-specific posting, recognition, and measurement rule definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "standardRef": { "type": "string", "maxLength": 64 },
+        "ruleSummary": { "type": "string", "maxLength": 800 },
+        "postingBehavior": { "type": "string", "maxLength": 500 },
+        "measurementBasis": { "type": "string", "maxLength": 200 },
+        "sourceType": { "type": "string", "enum": ["official_standard", "internal_policy"] },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "topic", "ruleSummary", "sourceType", "isActive", "updatedAt"]
+    },
+    "AccountingPolicySetting": {
+      "title": "AccountingPolicySetting",
+      "description": "Organization accounting policy separating official standards from internally configured policies.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "policyArea": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "selectedTreatment": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "standardRef": { "type": "string", "maxLength": 64 },
+        "sourceType": { "type": "string", "enum": ["official_standard", "internal_policy"] },
+        "disclosureText": { "type": "string", "maxLength": 1000 },
+        "effectiveFrom": { "type": "string", "maxLength": 32 },
+        "version": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "policyArea", "selectedTreatment", "sourceType", "updatedAt"]
+    },
+    "ReportingTemplate": {
+      "title": "ReportingTemplate",
+      "description": "Framework-specific financial statement reporting template configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "statementType": { "type": "string", "enum": ["balance_sheet", "income_statement", "cash_flow", "changes_in_equity", "notes", "trial_balance"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "formatCode": { "type": "string", "maxLength": 64 },
+        "requiredByStandard": { "type": "boolean" },
+        "notesDisclosureCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "statementType", "title", "requiredByStandard", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Primary double-entry journal entry recorded in the organization's active framework books.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "entryNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 16 },
+        "period": { "type": "string", "maxLength": 24 },
+        "journalCode": { "type": "string", "maxLength": 24 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "reference": { "type": "string", "maxLength": 80 },
+        "treatmentTopic": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["draft", "posted", "approved"] },
+        "totalDebit": { "type": "number" },
+        "totalCredit": { "type": "number" },
+        "lines": { "type": "array" },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "preparedByUid": { "type": "string", "maxLength": 128 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "reversedByEntryId": { "type": "string", "maxLength": 128 },
+        "reversalOfEntryId": { "type": "string", "maxLength": 128 },
+        "isClosingEntry": { "type": "boolean" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "entryNumber", "date", "period", "journalCode", "description", "status", "totalDebit", "totalCredit", "lines", "preparedBy", "createdAt", "updatedAt"]
+    },
+    "GaapAdjustmentEntry": {
+      "title": "GaapAdjustmentEntry",
+      "description": "Separate Multi-GAAP adjustment layer entry that never mutates the primary accounting books.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entryNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "sourceFrameworkId": { "type": "string", "maxLength": 64 },
+        "targetFrameworkId": { "type": "string", "maxLength": 64 },
+        "period": { "type": "string", "maxLength": 24 },
+        "date": { "type": "string", "maxLength": 16 },
+        "differenceCategory": { "type": "string", "maxLength": 100 },
+        "standardRef": { "type": "string", "maxLength": 64 },
+        "explanation": { "type": "string", "minLength": 2, "maxLength": 800 },
+        "supportingDocRef": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["draft", "reviewed", "approved"] },
+        "totalDebit": { "type": "number" },
+        "totalCredit": { "type": "number" },
+        "lines": { "type": "array" },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "preparedByUid": { "type": "string", "maxLength": 128 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "entryNumber", "sourceFrameworkId", "targetFrameworkId", "period", "date", "explanation", "status", "totalDebit", "totalCredit", "lines", "preparedBy", "createdAt", "updatedAt"]
+    },
+    "GaapAdjustmentLine": {
+      "title": "GaapAdjustmentLine",
+      "description": "Individual traceable Multi-GAAP adjustment line record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adjustmentEntryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceAccountCode": { "type": "string", "maxLength": 24 },
+        "targetCategory": { "type": "string", "maxLength": 160 },
+        "statementClass": { "type": "string", "enum": ["asset", "liability", "equity", "revenue", "expense", "off_balance", "analytical"] },
+        "debit": { "type": "number" },
+        "credit": { "type": "number" },
+        "narrative": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "adjustmentEntryId", "targetCategory", "debit", "credit", "createdAt"]
+    },
+    "GaapReconciliationRecord": {
+      "title": "GaapReconciliationRecord",
+      "description": "Formal signed reconciliation snapshot between primary and target accounting frameworks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceFrameworkId": { "type": "string", "maxLength": 64 },
+        "targetFrameworkId": { "type": "string", "maxLength": 64 },
+        "period": { "type": "string", "maxLength": 24 },
+        "sourceEquity": { "type": "number" },
+        "equityAdjustments": { "type": "number" },
+        "targetEquity": { "type": "number" },
+        "sourceNetIncome": { "type": "number" },
+        "incomeAdjustments": { "type": "number" },
+        "targetNetIncome": { "type": "number" },
+        "summaryExplanation": { "type": "string", "maxLength": 1000 },
+        "supportingDocRef": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["draft", "approved"] },
+        "preparedBy": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "sourceFrameworkId", "targetFrameworkId", "period", "sourceEquity", "targetEquity", "sourceNetIncome", "targetNetIncome", "status", "preparedBy", "createdAt", "updatedAt"]
+    },
+    "FrameworkChangeHistory": {
+      "title": "FrameworkChangeHistory",
+      "description": "Audited record of an accounting framework transition request, backup, reconciliation, and approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromFrameworkId": { "type": "string", "maxLength": 64 },
+        "fromVariant": { "type": "string", "maxLength": 64 },
+        "toFrameworkId": { "type": "string", "maxLength": 64 },
+        "toVariant": { "type": "string", "maxLength": 64 },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "warningAcknowledged": { "type": "boolean" },
+        "backupSnapshotRef": { "type": "string", "maxLength": 120 },
+        "backupAccountCount": { "type": "number" },
+        "backupEntryCount": { "type": "number" },
+        "incompatibleTreatments": { "type": "array" },
+        "outstandingAdjustmentsCount": { "type": "number" },
+        "openingBalanceReconciled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending_approval", "approved_active", "cancelled"] },
+        "reason": { "type": "string", "maxLength": 600 },
+        "requestedBy": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "fromFrameworkId", "toFrameworkId", "effectiveDate", "warningAcknowledged", "backupSnapshotRef", "openingBalanceReconciled", "status", "requestedBy", "createdAt", "updatedAt"]
+    },
+    "StatementApproval": {
+      "title": "StatementApproval",
+      "description": "Qualified accountant sign-off record for framework-specific financial statements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "frameworkId": { "type": "string", "maxLength": 64 },
+        "period": { "type": "string", "maxLength": 24 },
+        "statementTitle": { "type": "string", "maxLength": 160 },
+        "reviewNotes": { "type": "string", "maxLength": 600 },
+        "validationPassed": { "type": "boolean" },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "frameworkId", "period", "statementTitle", "validationPassed", "approvedBy", "createdAt"]
+    },
+    "FiscalPeriod": {
+      "title": "FiscalPeriod",
+      "description": "Accounting period lock status and closed-period rollup snapshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "period": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "fiscalYear": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "status": { "type": "string", "enum": ["open", "soft_closed", "locked"] },
+        "totalAssets": { "type": "number" },
+        "totalLiabilities": { "type": "number" },
+        "totalEquity": { "type": "number" },
+        "netIncome": { "type": "number" },
+        "closedBy": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "period", "fiscalYear", "status", "updatedAt"]
+    },
+    "FxRate": {
+      "title": "FxRate",
+      "description": "IAS 21 foreign exchange translation rates for a reporting period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "period": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "fromCurrency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "toCurrency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "closingRate": { "type": "number" },
+        "averageRate": { "type": "number" },
+        "equityRate": { "type": "number" },
+        "source": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "period", "fromCurrency", "toCurrency", "closingRate", "averageRate", "equityRate", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable append-only audit trail record for organization actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "actorName", "actorUid", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Organization member role assignment for RBAC and segregation of duties.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberUid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "preparer", "reviewer", "auditor"] },
+        "status": { "type": "string", "enum": ["active", "invited", "revoked"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "email", "displayName", "role", "status", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated private user profile document."
+    },
+    "/accounting_frameworks/{frameworkId}": {
+      "schema": { "$ref": "#/entities/AccountingFramework" },
+      "description": "Global master catalog of supported accounting frameworks."
+    },
+    "/accounting_standards/{standardId}": {
+      "schema": { "$ref": "#/entities/AccountingStandard" },
+      "description": "Global master catalog of accounting standards."
+    },
+    "/framework_versions/{versionId}": {
+      "schema": { "$ref": "#/entities/FrameworkVersion" },
+      "description": "Framework and standard version control records."
+    },
+    "/standards_effective_dates/{dateId}": {
+      "schema": { "$ref": "#/entities/StandardEffectiveDate" },
+      "description": "Effective-dated transition timeline entries."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organization master document with framework metadata."
+    },
+    "/organizations/{orgId}/organization_frameworks/{docId}": {
+      "schema": { "$ref": "#/entities/OrganizationFramework" },
+      "description": "Active and historical framework assignments per organization."
+    },
+    "/organizations/{orgId}/framework_configurations/{configId}": {
+      "schema": { "$ref": "#/entities/FrameworkConfiguration" },
+      "description": "Organization-specific accounting framework configuration profile."
+    },
+    "/organizations/{orgId}/framework_chart_of_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ChartOfAccount" },
+      "description": "Framework-specific Chart of Accounts records."
+    },
+    "/organizations/{orgId}/framework_account_mappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/AccountMapping" },
+      "description": "Cross-framework account mapping definitions."
+    },
+    "/organizations/{orgId}/framework_accounting_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AccountingRule" },
+      "description": "Framework-specific accounting treatment and posting rules."
+    },
+    "/organizations/{orgId}/accounting_policy_settings/{policyId}": {
+      "schema": { "$ref": "#/entities/AccountingPolicySetting" },
+      "description": "Organization accounting policy settings (official vs internal)."
+    },
+    "/organizations/{orgId}/framework_reporting_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/ReportingTemplate" },
+      "description": "Framework-specific financial statement templates."
+    },
+    "/organizations/{orgId}/journal_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Primary double-entry journal postings."
+    },
+    "/organizations/{orgId}/gaap_adjustment_entries/{adjId}": {
+      "schema": { "$ref": "#/entities/GaapAdjustmentEntry" },
+      "description": "Separate Multi-GAAP adjustment layer entries."
+    },
+    "/organizations/{orgId}/gaap_adjustment_lines/{lineId}": {
+      "schema": { "$ref": "#/entities/GaapAdjustmentLine" },
+      "description": "Traceable Multi-GAAP adjustment line items."
+    },
+    "/organizations/{orgId}/gaap_reconciliation_records/{recId}": {
+      "schema": { "$ref": "#/entities/GaapReconciliationRecord" },
+      "description": "Formal Multi-GAAP reconciliation snapshots."
+    },
+    "/organizations/{orgId}/framework_change_history/{changeId}": {
+      "schema": { "$ref": "#/entities/FrameworkChangeHistory" },
+      "description": "Audited framework switch requests, backups, and approvals."
+    },
+    "/organizations/{orgId}/statement_approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/StatementApproval" },
+      "description": "Qualified accountant sign-offs for financial statements."
+    },
+    "/organizations/{orgId}/fiscal_periods/{periodId}": {
+      "schema": { "$ref": "#/entities/FiscalPeriod" },
+      "description": "Fiscal period lock status and rollup snapshot records."
+    },
+    "/organizations/{orgId}/fx_rates/{rateId}": {
+      "schema": { "$ref": "#/entities/FxRate" },
+      "description": "IAS 21 period FX translation rates."
+    },
+    "/organizations/{orgId}/audit_log/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only audit trail."
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization RBAC team membership records."
+    }
+  }
+}

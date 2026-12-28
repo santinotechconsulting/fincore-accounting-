@@ -1,0 +1,820 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Core Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'santinoweb06@gmail.com'
+      );
+    }
+
+    function isBalanced(d, c) {
+      return d is number && c is number && d >= 0 && c >= 0 && (d - c) < 0.01 && (c - d) < 0.01;
+    }
+
+    function isValidOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidOptNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isValidFrameworkId(val) {
+      return val in ['ohada_syscohada', 'uk_gaap', 'uk_adopted_ifrs', 'ifrs', 'ias_component', 'custom'];
+    }
+
+    // Master Gate — parent organization owner verification
+    function isOrgOwner(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActiveMember(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isOrgMemberOrOwner(orgId) {
+      return isOrgOwner(orgId) || isActiveMember(orgId);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'professionalTitle', 'activeOrgId', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        isValidOptStr(data, 'professionalTitle', 120) &&
+        isValidOptStr(data, 'activeOrgId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccountingFramework(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'shortName', 'description', 'isCatalog', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'shortName', 'description', 'jurisdictionScope', 'issuingBody', 'isParentFramework', 'parentFrameworkId', 'currentVersion', 'isCatalog', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 40 &&
+        data.description is string && data.description.size() <= 1000 &&
+        isValidOptStr(data, 'jurisdictionScope', 240) &&
+        isValidOptStr(data, 'issuingBody', 160) &&
+        isValidOptBool(data, 'isParentFramework') &&
+        isValidOptStr(data, 'parentFrameworkId', 64) &&
+        isValidOptStr(data, 'currentVersion', 40) &&
+        data.isCatalog is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccountingStandard(data) {
+      return data.keys().hasAll(['id', 'frameworkId', 'reference', 'name', 'supersededStatus', 'sourceType', 'isCatalog', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'frameworkId', 'reference', 'name', 'description', 'effectiveDate', 'applicablePeriods', 'supersededStatus', 'accountingTreatment', 'recognitionRules', 'measurementRules', 'disclosureRequirements', 'implementationNotes', 'version', 'sourceType', 'isCatalog', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 200 &&
+        isValidOptStr(data, 'description', 1200) &&
+        isValidOptStr(data, 'effectiveDate', 40) &&
+        isValidOptStr(data, 'applicablePeriods', 160) &&
+        data.supersededStatus in ['active', 'upcoming', 'superseded', 'amended'] &&
+        isValidOptStr(data, 'accountingTreatment', 1000) &&
+        isValidOptStr(data, 'recognitionRules', 1000) &&
+        isValidOptStr(data, 'measurementRules', 1000) &&
+        isValidOptStr(data, 'disclosureRequirements', 1000) &&
+        isValidOptStr(data, 'implementationNotes', 1000) &&
+        isValidOptStr(data, 'version', 32) &&
+        data.sourceType in ['official_standard', 'internal_policy'] &&
+        data.isCatalog is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFrameworkVersion(data) {
+      return data.keys().hasAll(['id', 'frameworkId', 'versionNumber', 'releaseDate', 'status', 'isCatalog', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'frameworkId', 'versionNumber', 'releaseDate', 'summary', 'status', 'isCatalog', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.versionNumber is string && data.versionNumber.size() <= 32 &&
+        data.releaseDate is string && data.releaseDate.size() <= 32 &&
+        isValidOptStr(data, 'summary', 800) &&
+        data.status in ['current', 'upcoming', 'archived'] &&
+        data.isCatalog is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStandardEffectiveDate(data) {
+      return data.keys().hasAll(['id', 'standardReference', 'frameworkId', 'effectiveFrom', 'impactLevel', 'isCatalog', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'standardReference', 'frameworkId', 'effectiveFrom', 'earlyAdoptionAllowed', 'changeSummary', 'impactLevel', 'isCatalog', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.standardReference is string && data.standardReference.size() <= 64 &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.effectiveFrom is string && data.effectiveFrom.size() <= 32 &&
+        isValidOptBool(data, 'earlyAdoptionAllowed') &&
+        isValidOptStr(data, 'changeSummary', 800) &&
+        data.impactLevel in ['high', 'medium', 'low'] &&
+        data.isCatalog is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'primaryFrameworkId', 'frameworkVariant', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        isValidOptStr(data, 'legalForm', 80) &&
+        isValidOptStr(data, 'registrationNumber', 80) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 100 &&
+        data.regulatoryJurisdiction is string && data.regulatoryJurisdiction.size() >= 2 && data.regulatoryJurisdiction.size() <= 120 &&
+        data.functionalCurrency is string && data.functionalCurrency.size() >= 3 && data.functionalCurrency.size() <= 8 &&
+        data.presentationCurrency is string && data.presentationCurrency.size() >= 3 && data.presentationCurrency.size() <= 8 &&
+        data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 16 &&
+        isValidOptStr(data, 'fiscalYearStart', 16) &&
+        isValidOptStr(data, 'fiscalYearEnd', 16) &&
+        isValidOptStr(data, 'reportingPeriod', 64) &&
+        isValidOptStr(data, 'taxRegime', 120) &&
+        isValidOptStr(data, 'statementFormat', 120) &&
+        isValidOptStr(data, 'coaTemplate', 120) &&
+        isValidFrameworkId(data.primaryFrameworkId) &&
+        data.frameworkVariant is string && data.frameworkVariant.size() <= 64 &&
+        isValidOptBool(data, 'earlyAdoptIfrs18') &&
+        isValidOptBool(data, 'hasSampleData') &&
+        data.onboardingComplete is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgFramework(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'variant', 'isPrimary', 'status', 'effectiveFrom', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'variant', 'isPrimary', 'status', 'effectiveFrom', 'effectiveTo', 'fiscalYear', 'version', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isValidFrameworkId(data.frameworkId) &&
+        data.variant is string && data.variant.size() <= 64 &&
+        data.isPrimary is bool &&
+        data.status in ['active', 'secondary_reporting', 'historical', 'pending_activation'] &&
+        data.effectiveFrom is string && data.effectiveFrom.size() <= 32 &&
+        isValidOptStr(data, 'effectiveTo', 32) &&
+        isValidOptStr(data, 'fiscalYear', 16) &&
+        isValidOptStr(data, 'version', 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFrameworkConfig(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'variant', 'statementFormat', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'variant', 'numberingStructure', 'statementFormat', 'journalConfiguration', 'recognitionRules', 'measurementRules', 'depreciationPolicy', 'inventoryRules', 'revenueRecognition', 'leaseAccounting', 'provisionAccounting', 'impairmentRules', 'consolidationRules', 'disclosureRequirements', 'deferredTaxPolicy', 'employeeBenefitsPolicy', 'financialInstrumentsPolicy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.variant is string && data.variant.size() <= 64 &&
+        isValidOptStr(data, 'numberingStructure', 160) &&
+        data.statementFormat is string && data.statementFormat.size() <= 160 &&
+        isValidOptStr(data, 'journalConfiguration', 400) &&
+        isValidOptStr(data, 'recognitionRules', 600) &&
+        isValidOptStr(data, 'measurementRules', 600) &&
+        isValidOptStr(data, 'depreciationPolicy', 400) &&
+        isValidOptStr(data, 'inventoryRules', 400) &&
+        isValidOptStr(data, 'revenueRecognition', 400) &&
+        isValidOptStr(data, 'leaseAccounting', 400) &&
+        isValidOptStr(data, 'provisionAccounting', 400) &&
+        isValidOptStr(data, 'impairmentRules', 400) &&
+        isValidOptStr(data, 'consolidationRules', 400) &&
+        isValidOptStr(data, 'disclosureRequirements', 600) &&
+        isValidOptStr(data, 'deferredTaxPolicy', 400) &&
+        isValidOptStr(data, 'employeeBenefitsPolicy', 400) &&
+        isValidOptStr(data, 'financialInstrumentsPolicy', 400) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChartOfAccount(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'code', 'name', 'classification', 'normalBalance', 'isActive', 'isRequired', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'code', 'name', 'classification', 'classLabel', 'statementCategory', 'cashFlowCategory', 'parentCode', 'normalBalance', 'isActive', 'isRequired', 'isCustom', 'historical', 'openingBalance', 'priorPeriodBalance', 'currency', 'description', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 24 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 180 &&
+        data.classification in ['asset', 'liability', 'equity', 'revenue', 'expense', 'off_balance', 'analytical'] &&
+        isValidOptStr(data, 'classLabel', 100) &&
+        isValidOptStr(data, 'statementCategory', 120) &&
+        (!('cashFlowCategory' in data) || data.cashFlowCategory in ['operating', 'investing', 'financing', 'cash', 'none']) &&
+        isValidOptStr(data, 'parentCode', 24) &&
+        data.normalBalance in ['debit', 'credit'] &&
+        data.isActive is bool &&
+        data.isRequired is bool &&
+        isValidOptBool(data, 'isCustom') &&
+        isValidOptBool(data, 'historical') &&
+        isValidOptNum(data, 'openingBalance') &&
+        isValidOptNum(data, 'priorPeriodBalance') &&
+        isValidOptStr(data, 'currency', 8) &&
+        isValidOptStr(data, 'description', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccountMapping(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'sourceFrameworkId', 'sourceAccountCode', 'targetFrameworkId', 'targetCategory', 'mappingQuality', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'sourceFrameworkId', 'sourceAccountCode', 'sourceAccountName', 'targetFrameworkId', 'targetAccountCode', 'targetCategory', 'mappingQuality', 'treatmentNote', 'standardRef', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.sourceFrameworkId is string && data.sourceFrameworkId.size() <= 64 &&
+        data.sourceAccountCode is string && data.sourceAccountCode.size() >= 1 && data.sourceAccountCode.size() <= 24 &&
+        isValidOptStr(data, 'sourceAccountName', 180) &&
+        data.targetFrameworkId is string && data.targetFrameworkId.size() <= 64 &&
+        isValidOptStr(data, 'targetAccountCode', 24) &&
+        data.targetCategory is string && data.targetCategory.size() >= 2 && data.targetCategory.size() <= 160 &&
+        data.mappingQuality in ['exact', 'partial', 'reclassification', 'recognition_difference', 'unmapped'] &&
+        isValidOptStr(data, 'treatmentNote', 600) &&
+        isValidOptStr(data, 'standardRef', 64) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccountingRule(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'topic', 'ruleSummary', 'sourceType', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'topic', 'standardRef', 'ruleSummary', 'postingBehavior', 'measurementBasis', 'sourceType', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 100 &&
+        isValidOptStr(data, 'standardRef', 64) &&
+        data.ruleSummary is string && data.ruleSummary.size() <= 800 &&
+        isValidOptStr(data, 'postingBehavior', 500) &&
+        isValidOptStr(data, 'measurementBasis', 200) &&
+        data.sourceType in ['official_standard', 'internal_policy'] &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPolicySetting(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'policyArea', 'selectedTreatment', 'sourceType', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'policyArea', 'selectedTreatment', 'standardRef', 'sourceType', 'disclosureText', 'effectiveFrom', 'version', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.policyArea is string && data.policyArea.size() >= 2 && data.policyArea.size() <= 120 &&
+        data.selectedTreatment is string && data.selectedTreatment.size() >= 2 && data.selectedTreatment.size() <= 400 &&
+        isValidOptStr(data, 'standardRef', 64) &&
+        data.sourceType in ['official_standard', 'internal_policy'] &&
+        isValidOptStr(data, 'disclosureText', 1000) &&
+        isValidOptStr(data, 'effectiveFrom', 32) &&
+        isValidOptStr(data, 'version', 24) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReportingTemplate(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'statementType', 'title', 'requiredByStandard', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'statementType', 'title', 'formatCode', 'requiredByStandard', 'notesDisclosureCount', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.statementType in ['balance_sheet', 'income_statement', 'cash_flow', 'changes_in_equity', 'notes', 'trial_balance'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        isValidOptStr(data, 'formatCode', 64) &&
+        data.requiredByStandard is bool &&
+        isValidOptNum(data, 'notesDisclosureCount') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'entryNumber', 'date', 'period', 'journalCode', 'description', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'entryNumber', 'date', 'period', 'journalCode', 'description', 'reference', 'treatmentTopic', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'preparedByUid', 'approvedBy', 'approvedByUid', 'reversedByEntryId', 'reversalOfEntryId', 'isClosingEntry', 'isSample', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.entryNumber is string && data.entryNumber.size() >= 2 && data.entryNumber.size() <= 40 &&
+        data.date is string && data.date.size() <= 16 &&
+        data.period is string && data.period.size() <= 24 &&
+        data.journalCode is string && data.journalCode.size() <= 24 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        isValidOptStr(data, 'reference', 80) &&
+        isValidOptStr(data, 'treatmentTopic', 80) &&
+        data.status in ['draft', 'posted', 'approved'] &&
+        isBalanced(data.totalDebit, data.totalCredit) &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 40 && data.lines[0] is map &&
+        data.preparedBy is string && data.preparedBy.size() <= 120 &&
+        isValidOptStr(data, 'preparedByUid', 128) &&
+        isValidOptStr(data, 'approvedBy', 120) &&
+        isValidOptStr(data, 'approvedByUid', 128) &&
+        isValidOptStr(data, 'reversedByEntryId', 128) &&
+        isValidOptStr(data, 'reversalOfEntryId', 128) &&
+        isValidOptBool(data, 'isClosingEntry') &&
+        isValidOptBool(data, 'isSample') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGaapAdjustmentEntry(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'entryNumber', 'sourceFrameworkId', 'targetFrameworkId', 'period', 'date', 'explanation', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'entryNumber', 'sourceFrameworkId', 'targetFrameworkId', 'period', 'date', 'differenceCategory', 'standardRef', 'explanation', 'supportingDocRef', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'preparedByUid', 'approvedBy', 'approvedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.entryNumber is string && data.entryNumber.size() >= 2 && data.entryNumber.size() <= 40 &&
+        data.sourceFrameworkId is string && data.sourceFrameworkId.size() <= 64 &&
+        data.targetFrameworkId is string && data.targetFrameworkId.size() <= 64 &&
+        data.period is string && data.period.size() <= 24 &&
+        data.date is string && data.date.size() <= 16 &&
+        isValidOptStr(data, 'differenceCategory', 100) &&
+        isValidOptStr(data, 'standardRef', 64) &&
+        data.explanation is string && data.explanation.size() >= 2 && data.explanation.size() <= 800 &&
+        isValidOptStr(data, 'supportingDocRef', 160) &&
+        data.status in ['draft', 'reviewed', 'approved'] &&
+        isBalanced(data.totalDebit, data.totalCredit) &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 20 && data.lines[0] is map &&
+        data.preparedBy is string && data.preparedBy.size() <= 120 &&
+        isValidOptStr(data, 'preparedByUid', 128) &&
+        isValidOptStr(data, 'approvedBy', 120) &&
+        isValidOptStr(data, 'approvedByUid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGaapAdjustmentLine(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'adjustmentEntryId', 'targetCategory', 'debit', 'credit', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'adjustmentEntryId', 'sourceAccountCode', 'targetCategory', 'statementClass', 'debit', 'credit', 'narrative', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.adjustmentEntryId) &&
+        isValidOptStr(data, 'sourceAccountCode', 24) &&
+        data.targetCategory is string && data.targetCategory.size() <= 160 &&
+        (!('statementClass' in data) || data.statementClass in ['asset', 'liability', 'equity', 'revenue', 'expense', 'off_balance', 'analytical']) &&
+        data.debit is number && data.debit >= 0 &&
+        data.credit is number && data.credit >= 0 &&
+        isValidOptStr(data, 'narrative', 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReconciliationRecord(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'sourceFrameworkId', 'targetFrameworkId', 'period', 'sourceEquity', 'targetEquity', 'sourceNetIncome', 'targetNetIncome', 'status', 'preparedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'sourceFrameworkId', 'targetFrameworkId', 'period', 'sourceEquity', 'equityAdjustments', 'targetEquity', 'sourceNetIncome', 'incomeAdjustments', 'targetNetIncome', 'summaryExplanation', 'supportingDocRef', 'status', 'preparedBy', 'approvedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.sourceFrameworkId is string && data.sourceFrameworkId.size() <= 64 &&
+        data.targetFrameworkId is string && data.targetFrameworkId.size() <= 64 &&
+        data.period is string && data.period.size() <= 24 &&
+        data.sourceEquity is number &&
+        isValidOptNum(data, 'equityAdjustments') &&
+        data.targetEquity is number &&
+        data.sourceNetIncome is number &&
+        isValidOptNum(data, 'incomeAdjustments') &&
+        data.targetNetIncome is number &&
+        isValidOptStr(data, 'summaryExplanation', 1000) &&
+        isValidOptStr(data, 'supportingDocRef', 160) &&
+        data.status in ['draft', 'approved'] &&
+        data.preparedBy is string && data.preparedBy.size() <= 120 &&
+        isValidOptStr(data, 'approvedBy', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFrameworkChangeHistory(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'fromFrameworkId', 'toFrameworkId', 'effectiveDate', 'warningAcknowledged', 'backupSnapshotRef', 'openingBalanceReconciled', 'status', 'requestedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'fromFrameworkId', 'fromVariant', 'toFrameworkId', 'toVariant', 'effectiveDate', 'warningAcknowledged', 'backupSnapshotRef', 'backupAccountCount', 'backupEntryCount', 'incompatibleTreatments', 'outstandingAdjustmentsCount', 'openingBalanceReconciled', 'status', 'reason', 'requestedBy', 'approvedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.fromFrameworkId is string && data.fromFrameworkId.size() <= 64 &&
+        isValidOptStr(data, 'fromVariant', 64) &&
+        isValidFrameworkId(data.toFrameworkId) &&
+        isValidOptStr(data, 'toVariant', 64) &&
+        data.effectiveDate is string && data.effectiveDate.size() <= 32 &&
+        data.warningAcknowledged is bool &&
+        data.backupSnapshotRef is string && data.backupSnapshotRef.size() <= 120 &&
+        isValidOptNum(data, 'backupAccountCount') &&
+        isValidOptNum(data, 'backupEntryCount') &&
+        (!( 'incompatibleTreatments' in data ) || (data.incompatibleTreatments is list && data.incompatibleTreatments.size() <= 20 && (data.incompatibleTreatments.size() == 0 || data.incompatibleTreatments[0] is string))) &&
+        isValidOptNum(data, 'outstandingAdjustmentsCount') &&
+        data.openingBalanceReconciled is bool &&
+        data.status in ['pending_approval', 'approved_active', 'cancelled'] &&
+        isValidOptStr(data, 'reason', 600) &&
+        data.requestedBy is string && data.requestedBy.size() <= 120 &&
+        isValidOptStr(data, 'approvedBy', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStatementApproval(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'period', 'statementTitle', 'validationPassed', 'approvedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'period', 'statementTitle', 'reviewNotes', 'validationPassed', 'approvedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.frameworkId is string && data.frameworkId.size() <= 64 &&
+        data.period is string && data.period.size() <= 24 &&
+        data.statementTitle is string && data.statementTitle.size() <= 160 &&
+        isValidOptStr(data, 'reviewNotes', 600) &&
+        data.validationPassed is bool &&
+        data.approvedBy is string && data.approvedBy.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFiscalPeriod(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'period', 'fiscalYear', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'period', 'fiscalYear', 'status', 'totalAssets', 'totalLiabilities', 'totalEquity', 'netIncome', 'closedBy', 'notes', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.period is string && data.period.size() >= 2 && data.period.size() <= 24 &&
+        data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 16 &&
+        data.status in ['open', 'soft_closed', 'locked'] &&
+        isValidOptNum(data, 'totalAssets') &&
+        isValidOptNum(data, 'totalLiabilities') &&
+        isValidOptNum(data, 'totalEquity') &&
+        isValidOptNum(data, 'netIncome') &&
+        isValidOptStr(data, 'closedBy', 120) &&
+        isValidOptStr(data, 'notes', 400) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFxRate(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'period', 'fromCurrency', 'toCurrency', 'closingRate', 'averageRate', 'equityRate', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'period', 'fromCurrency', 'toCurrency', 'closingRate', 'averageRate', 'equityRate', 'source', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.period is string && data.period.size() >= 2 && data.period.size() <= 24 &&
+        data.fromCurrency is string && data.fromCurrency.size() >= 3 && data.fromCurrency.size() <= 8 &&
+        data.toCurrency is string && data.toCurrency.size() >= 3 && data.toCurrency.size() <= 8 &&
+        data.closingRate is number && data.closingRate > 0 &&
+        data.averageRate is number && data.averageRate > 0 &&
+        data.equityRate is number && data.equityRate > 0 &&
+        isValidOptStr(data, 'source', 120) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLogEntry(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'actorName', 'actorUid', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'actorName', 'actorUid', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        isValidId(data.actorUid) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 64 &&
+        isValidId(data.entityId) &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOrgMember(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'email', 'displayName', 'role', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'memberUid', 'email', 'displayName', 'role', 'status', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isValidOptStr(data, 'memberUid', 128) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'preparer', 'reviewer', 'auditor'] &&
+        data.status in ['active', 'invited', 'revoked'] &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- Admin Collection (read-only lookup, never client-writable) ----------
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && adminId == request.auth.uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // ---------- User Profiles (PII Isolated) ----------
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        (userId == request.auth.uid || isAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'professionalTitle', 'activeOrgId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- Global Master Reference Catalogs (Admin-writable, Verified Read) ----------
+    match /accounting_frameworks/{frameworkId} {
+      allow get: if isVerified() && isValidId(frameworkId) && existing().isCatalog == true;
+      allow list: if isVerified() && resource.data.isCatalog == true;
+      allow create: if isAdmin() && isValidId(frameworkId) && isValidAccountingFramework(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(frameworkId) && isValidAccountingFramework(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'shortName', 'description', 'jurisdictionScope', 'issuingBody', 'isParentFramework', 'parentFrameworkId', 'currentVersion', 'isCatalog', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(frameworkId);
+    }
+
+    match /accounting_standards/{standardId} {
+      allow get: if isVerified() && isValidId(standardId) && existing().isCatalog == true;
+      allow list: if isVerified() && resource.data.isCatalog == true;
+      allow create: if isAdmin() && isValidId(standardId) && isValidAccountingStandard(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(standardId) && isValidAccountingStandard(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['frameworkId', 'reference', 'name', 'description', 'effectiveDate', 'applicablePeriods', 'supersededStatus', 'accountingTreatment', 'recognitionRules', 'measurementRules', 'disclosureRequirements', 'implementationNotes', 'version', 'sourceType', 'isCatalog', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(standardId);
+    }
+
+    match /framework_versions/{versionId} {
+      allow get: if isVerified() && isValidId(versionId) && existing().isCatalog == true;
+      allow list: if isVerified() && resource.data.isCatalog == true;
+      allow create: if isAdmin() && isValidId(versionId) && isValidFrameworkVersion(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(versionId) && isValidFrameworkVersion(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['frameworkId', 'versionNumber', 'releaseDate', 'summary', 'status', 'isCatalog', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(versionId);
+    }
+
+    match /standards_effective_dates/{dateId} {
+      allow get: if isVerified() && isValidId(dateId) && existing().isCatalog == true;
+      allow list: if isVerified() && resource.data.isCatalog == true;
+      allow create: if isAdmin() && isValidId(dateId) && isValidStandardEffectiveDate(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(dateId) && isValidStandardEffectiveDate(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['standardReference', 'frameworkId', 'effectiveFrom', 'earlyAdoptionAllowed', 'changeSummary', 'impactLevel', 'isCatalog', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(dateId);
+    }
+
+    // ---------- Organizations (Tenant Root) ----------
+    match /organizations/{orgId} {
+      allow get: if isVerified() && isValidId(orgId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().id == orgId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'onboardingComplete', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(orgId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // ---------- Organization Subcollections (Master Gate Enforced) ----------
+      match /organization_frameworks/{docId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(docId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(docId) && isValidOrgFramework(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(docId) && isValidOrgFramework(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isPrimary', 'status', 'effectiveTo', 'variant', 'version', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(docId);
+      }
+
+      match /framework_configurations/{configId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(configId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(configId) && isValidFrameworkConfig(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(configId) && isValidFrameworkConfig(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['variant', 'numberingStructure', 'statementFormat', 'journalConfiguration', 'recognitionRules', 'measurementRules', 'depreciationPolicy', 'inventoryRules', 'revenueRecognition', 'leaseAccounting', 'provisionAccounting', 'impairmentRules', 'consolidationRules', 'disclosureRequirements', 'deferredTaxPolicy', 'employeeBenefitsPolicy', 'financialInstrumentsPolicy', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(configId);
+      }
+
+      match /framework_chart_of_accounts/{accountId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(accountId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(accountId) && isValidChartOfAccount(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(accountId) && isValidChartOfAccount(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'classification', 'classLabel', 'statementCategory', 'cashFlowCategory', 'parentCode', 'normalBalance', 'isActive', 'historical', 'openingBalance', 'priorPeriodBalance', 'description', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(accountId);
+      }
+
+      match /framework_account_mappings/{mappingId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(mappingId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(mappingId) && isValidAccountMapping(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(mappingId) && isValidAccountMapping(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['targetAccountCode', 'targetCategory', 'mappingQuality', 'treatmentNote', 'standardRef', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(mappingId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /framework_accounting_rules/{ruleId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(ruleId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(ruleId) && isValidAccountingRule(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(ruleId) && isValidAccountingRule(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['ruleSummary', 'postingBehavior', 'measurementBasis', 'standardRef', 'sourceType', 'isActive', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(ruleId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /accounting_policy_settings/{policyId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(policyId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(policyId) && isValidPolicySetting(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(policyId) && isValidPolicySetting(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['selectedTreatment', 'standardRef', 'sourceType', 'disclosureText', 'effectiveFrom', 'version', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(policyId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /framework_reporting_templates/{templateId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(templateId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(templateId) && isValidReportingTemplate(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(templateId) && isValidReportingTemplate(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'formatCode', 'requiredByStandard', 'notesDisclosureCount', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(templateId);
+      }
+
+      match /journal_entries/{entryId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(entryId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(entryId) && isValidJournalEntry(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(entryId) && isValidJournalEntry(incoming()) &&
+          (isAdmin() || (
+            existing().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (
+              (existing().status == 'draft' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'date', 'period', 'journalCode', 'treatmentTopic', 'lines', 'totalDebit', 'totalCredit', 'updatedAt'])) ||
+              (existing().status == 'posted' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'reversedByEntryId', 'updatedAt'])) ||
+              (existing().status == 'approved' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['reversedByEntryId', 'updatedAt']))
+            )
+          ));
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(entryId) &&
+          ((existing().ownerId == request.auth.uid && isOrgOwner(orgId) && existing().status == 'draft') || isAdmin());
+      }
+
+      match /gaap_adjustment_entries/{adjId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(adjId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(adjId) && isValidGaapAdjustmentEntry(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(adjId) && isValidGaapAdjustmentEntry(incoming()) &&
+          (isAdmin() || (
+            existing().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (
+              (existing().status == 'draft' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'targetFrameworkId', 'period', 'date', 'differenceCategory', 'standardRef', 'explanation', 'supportingDocRef', 'lines', 'totalDebit', 'totalCredit', 'updatedAt'])) ||
+              (existing().status == 'reviewed' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'explanation', 'supportingDocRef', 'updatedAt']))
+            )
+          ));
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(adjId) &&
+          ((existing().ownerId == request.auth.uid && isOrgOwner(orgId) && existing().status == 'draft') || isAdmin());
+      }
+
+      match /gaap_adjustment_lines/{lineId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(lineId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(lineId) && isValidGaapAdjustmentLine(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/organizations/$(orgId)/gaap_adjustment_entries/$(incoming().adjustmentEntryId));
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(lineId);
+      }
+
+      match /gaap_reconciliation_records/{recId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(recId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(recId) && isValidReconciliationRecord(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(recId) && isValidReconciliationRecord(incoming()) &&
+          (isAdmin() || (
+            existing().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+            existing().status != 'approved' &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'summaryExplanation', 'supportingDocRef', 'updatedAt'])
+          ));
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(recId);
+      }
+
+      match /framework_change_history/{changeId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(changeId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(changeId) && isValidFrameworkChangeHistory(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(changeId) && isValidFrameworkChangeHistory(incoming()) &&
+          (isAdmin() || (
+            existing().ownerId == request.auth.uid && isOrgOwner(orgId) &&
+            existing().status == 'pending_approval' &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'openingBalanceReconciled', 'updatedAt'])
+          ));
+        allow delete: if false;
+      }
+
+      match /statement_approvals/{approvalId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(approvalId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(approvalId) && isValidStatementApproval(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(approvalId);
+      }
+
+      match /fiscal_periods/{periodId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(periodId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(periodId) && isValidFiscalPeriod(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(periodId) && isValidFiscalPeriod(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalAssets', 'totalLiabilities', 'totalEquity', 'netIncome', 'closedBy', 'notes', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(periodId);
+      }
+
+      match /fx_rates/{rateId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(rateId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(rateId) && isValidFxRate(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(rateId) && isValidFxRate(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['period', 'fromCurrency', 'toCurrency', 'closingRate', 'averageRate', 'equityRate', 'source', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(rateId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /audit_log/{logId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(logId) && isValidAuditLogEntry(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgMemberOrOwner(orgId) &&
+          incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /members/{memberId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(memberId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || memberId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(memberId) && isValidOrgMember(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(memberId) && isValidOrgMember(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUid', 'displayName', 'role', 'status', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(memberId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+    }
+  }
+}
