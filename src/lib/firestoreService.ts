@@ -940,6 +940,8 @@ export async function saveJournalEntry(
       updatedAt: serverTimestamp(),
     };
     if (input.reversalOfEntryId) data.reversalOfEntryId = input.reversalOfEntryId;
+    if (input.attachmentName) data.attachmentName = input.attachmentName.trim().slice(0, 160);
+    if (input.attachmentUrl) data.attachmentUrl = input.attachmentUrl.trim().slice(0, 500);
     await setDoc(doc(db, 'organizations', orgId, 'journal_entries', jeId), data);
     await logAuditEvent(
       orgId,
@@ -999,7 +1001,7 @@ export async function bulkSaveJournalEntries(
 export async function updateDraftJournalEntry(
   orgId: string,
   entryId: string,
-  updates: Pick<JournalEntry, 'date' | 'period' | 'journalCode' | 'description' | 'reference' | 'treatmentTopic' | 'lines' | 'totalDebit' | 'totalCredit'>
+  updates: Pick<JournalEntry, 'date' | 'period' | 'journalCode' | 'description' | 'reference' | 'treatmentTopic' | 'lines' | 'totalDebit' | 'totalCredit' | 'attachmentName' | 'attachmentUrl'>
 ): Promise<void> {
   const path = `organizations/${orgId}/journal_entries/${entryId}`;
   try {
@@ -1013,6 +1015,8 @@ export async function updateDraftJournalEntry(
       lines: updates.lines.slice(0, 40),
       totalDebit: Number(updates.totalDebit),
       totalCredit: Number(updates.totalCredit),
+      attachmentName: (updates.attachmentName || '').trim().slice(0, 160),
+      attachmentUrl: (updates.attachmentUrl || '').trim().slice(0, 500),
       updatedAt: serverTimestamp(),
     });
     await logAuditEvent(orgId, 'edit_draft_journal', 'journal_entry', entryId, `Edited draft journal: ${updates.description}`);

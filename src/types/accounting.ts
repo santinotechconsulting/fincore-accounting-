@@ -144,6 +144,8 @@ export interface Organization {
   frameworkVariant: string;
   earlyAdoptIfrs18?: boolean;
   hasSampleData?: boolean;
+  parentOrgId?: string;
+  ownershipPct?: number;
   onboardingComplete: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -273,6 +275,7 @@ export interface JournalLine {
   debit: number;
   credit: number;
   memo?: string;
+  dimensionTag?: string;
 }
 
 export interface JournalEntry {
@@ -296,6 +299,8 @@ export interface JournalEntry {
   approvedByUid?: string;
   reversedByEntryId?: string;
   reversalOfEntryId?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
   isClosingEntry?: boolean;
   isSample?: boolean;
   createdAt?: unknown;
@@ -442,14 +447,177 @@ export interface StatementApproval {
   createdAt?: unknown;
 }
 
+export interface Contact {
+  id: string;
+  ownerId: string;
+  type: 'customer' | 'vendor' | 'both';
+  name: string;
+  email?: string;
+  phone?: string;
+  taxId?: string;
+  country?: string;
+  paymentTermsDays: number;
+  defaultAccountCode?: string;
+  currency: string;
+  isActive: boolean;
+  updatedAt?: unknown;
+}
+
+export interface CommercialDocLine {
+  description: string;
+  accountCode: string;
+  quantity: number;
+  unitPrice: number;
+  taxRatePct: number;
+  lineTotal: number;
+  dimensionTag?: string;
+}
+
+export interface CommercialDocument {
+  id: string;
+  ownerId: string;
+  docType: 'invoice' | 'bill';
+  docNumber: string;
+  contactId: string;
+  contactName: string;
+  issueDate: string;
+  dueDate: string;
+  currency: string;
+  subtotal: number;
+  taxTotal: number;
+  total: number;
+  paidAmount: number;
+  status: 'draft' | 'issued' | 'partially_paid' | 'paid' | 'void';
+  lines: CommercialDocLine[];
+  notes?: string;
+  linkedJournalId?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BankStatementLine {
+  id: string;
+  ownerId: string;
+  bankAccountCode: string;
+  date: string;
+  description: string;
+  reference?: string;
+  amount: number; // positive = inflow, negative = outflow
+  status: 'unmatched' | 'matched' | 'excluded';
+  matchedJournalId?: string;
+  suggestedAccountCode?: string;
+  ruleId?: string;
+  updatedAt?: unknown;
+}
+
+export interface BankMatchRule {
+  id: string;
+  ownerId: string;
+  name: string;
+  keyword: string;
+  direction: 'any' | 'inflow' | 'outflow';
+  targetAccountCode: string;
+  targetAccountName?: string;
+  dimensionTag?: string;
+  isActive: boolean;
+  updatedAt?: unknown;
+}
+
+export interface FixedAssetRecord {
+  id: string;
+  ownerId: string;
+  assetKind: 'ppe' | 'intangible' | 'lease_rou';
+  tag: string;
+  name: string;
+  category: string;
+  acquisitionDate: string;
+  cost: number;
+  residualValue: number;
+  usefulLifeYears: number;
+  method: 'straight_line' | 'declining_balance';
+  accumulatedDepreciation: number;
+  status: 'active' | 'disposed';
+  assetAccountCode: string;
+  accumDepAccountCode: string;
+  depExpenseAccountCode: string;
+  leaseLiabilityAccountCode?: string;
+  interestExpenseAccountCode?: string;
+  annualLeasePayment?: number;
+  discountRatePct?: number;
+  location?: string;
+  updatedAt?: unknown;
+}
+
+export interface BudgetLine {
+  id: string;
+  ownerId: string;
+  fiscalYear: string;
+  period: string; // e.g., '2026' or '2026-Q1' or '2026-03'
+  accountCode: string;
+  accountName: string;
+  budgetAmount: number;
+  dimensionTag?: string;
+  notes?: string;
+  updatedAt?: unknown;
+}
+
+export interface DimensionTag {
+  id: string;
+  ownerId: string;
+  type: 'department' | 'branch' | 'project' | 'grant';
+  code: string;
+  name: string;
+  isActive: boolean;
+  updatedAt?: unknown;
+}
+
+export interface RecurringTemplate {
+  id: string;
+  ownerId: string;
+  name: string;
+  frequency: 'monthly' | 'quarterly' | 'annual';
+  nextRunDate: string;
+  journalCode: string;
+  description: string;
+  lines: JournalLine[];
+  isActive: boolean;
+  lastRunDate?: string;
+  updatedAt?: unknown;
+}
+
+export interface InventoryItem {
+  id: string;
+  ownerId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  quantityOnHand: number;
+  averageUnitCost: number;
+  inventoryAccountCode: string;
+  cogsAccountCode: string;
+  reorderLevel: number;
+  isActive: boolean;
+  updatedAt?: unknown;
+}
+
 export type AppSection =
   | 'dashboard'
   | 'frameworks'
   | 'coa'
   | 'journals'
+  | 'subledger'
+  | 'banking'
+  | 'assets'
+  | 'inventory'
+  | 'planning'
+  | 'tax'
   | 'reports'
   | 'multi_gaap'
+  | 'consolidation'
   | 'standards'
   | 'switching'
   | 'compliance'
   | 'settings';
+

@@ -152,7 +152,7 @@ service cloud.firestore {
 
     function isValidOrganization(data) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'primaryFrameworkId', 'frameworkVariant', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'parentOrgId', 'ownershipPct', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
@@ -173,6 +173,8 @@ service cloud.firestore {
         data.frameworkVariant is string && data.frameworkVariant.size() <= 64 &&
         isValidOptBool(data, 'earlyAdoptIfrs18') &&
         isValidOptBool(data, 'hasSampleData') &&
+        isValidOptStr(data, 'parentOrgId', 128) &&
+        isValidOptNum(data, 'ownershipPct') &&
         data.onboardingComplete is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -312,7 +314,7 @@ service cloud.firestore {
 
     function isValidJournalEntry(data) {
       return data.keys().hasAll(['id', 'ownerId', 'frameworkId', 'entryNumber', 'date', 'period', 'journalCode', 'description', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'entryNumber', 'date', 'period', 'journalCode', 'description', 'reference', 'treatmentTopic', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'preparedByUid', 'approvedBy', 'approvedByUid', 'reversedByEntryId', 'reversalOfEntryId', 'isClosingEntry', 'isSample', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'frameworkId', 'entryNumber', 'date', 'period', 'journalCode', 'description', 'reference', 'treatmentTopic', 'status', 'totalDebit', 'totalCredit', 'lines', 'preparedBy', 'preparedByUid', 'approvedBy', 'approvedByUid', 'reversedByEntryId', 'reversalOfEntryId', 'attachmentName', 'attachmentUrl', 'isClosingEntry', 'isSample', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
         data.frameworkId is string && data.frameworkId.size() <= 64 &&
@@ -332,9 +334,165 @@ service cloud.firestore {
         isValidOptStr(data, 'approvedByUid', 128) &&
         isValidOptStr(data, 'reversedByEntryId', 128) &&
         isValidOptStr(data, 'reversalOfEntryId', 128) &&
+        isValidOptStr(data, 'attachmentName', 160) &&
+        isValidOptStr(data, 'attachmentUrl', 500) &&
         isValidOptBool(data, 'isClosingEntry') &&
         isValidOptBool(data, 'isSample') &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'type', 'name', 'paymentTermsDays', 'currency', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'type', 'name', 'email', 'phone', 'taxId', 'country', 'paymentTermsDays', 'defaultAccountCode', 'currency', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.type in ['customer', 'vendor', 'both'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isValidOptStr(data, 'email', 200) &&
+        isValidOptStr(data, 'phone', 40) &&
+        isValidOptStr(data, 'taxId', 64) &&
+        isValidOptStr(data, 'country', 100) &&
+        data.paymentTermsDays is number && data.paymentTermsDays >= 0 && data.paymentTermsDays <= 365 &&
+        isValidOptStr(data, 'defaultAccountCode', 24) &&
+        data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8 &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommercialDocument(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'docType', 'docNumber', 'contactId', 'contactName', 'issueDate', 'dueDate', 'currency', 'subtotal', 'taxTotal', 'total', 'paidAmount', 'status', 'lines', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'docType', 'docNumber', 'contactId', 'contactName', 'issueDate', 'dueDate', 'currency', 'subtotal', 'taxTotal', 'total', 'paidAmount', 'status', 'lines', 'notes', 'linkedJournalId', 'attachmentName', 'attachmentUrl', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.docType in ['invoice', 'bill'] &&
+        data.docNumber is string && data.docNumber.size() >= 2 && data.docNumber.size() <= 40 &&
+        isValidId(data.contactId) &&
+        data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 160 &&
+        data.issueDate is string && data.issueDate.size() <= 16 &&
+        data.dueDate is string && data.dueDate.size() <= 16 &&
+        data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8 &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.taxTotal is number && data.taxTotal >= 0 &&
+        data.total is number && data.total >= 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        data.status in ['draft', 'issued', 'partially_paid', 'paid', 'void'] &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 50 && data.lines[0] is map &&
+        isValidOptStr(data, 'notes', 500) &&
+        isValidOptStr(data, 'linkedJournalId', 128) &&
+        isValidOptStr(data, 'attachmentName', 160) &&
+        isValidOptStr(data, 'attachmentUrl', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBankStatementLine(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'bankAccountCode', 'date', 'description', 'amount', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'bankAccountCode', 'date', 'description', 'reference', 'amount', 'status', 'matchedJournalId', 'suggestedAccountCode', 'ruleId', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.bankAccountCode is string && data.bankAccountCode.size() >= 1 && data.bankAccountCode.size() <= 24 &&
+        data.date is string && data.date.size() <= 16 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 300 &&
+        isValidOptStr(data, 'reference', 80) &&
+        data.amount is number &&
+        data.status in ['unmatched', 'matched', 'excluded'] &&
+        isValidOptStr(data, 'matchedJournalId', 128) &&
+        isValidOptStr(data, 'suggestedAccountCode', 24) &&
+        isValidOptStr(data, 'ruleId', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBankMatchRule(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'keyword', 'direction', 'targetAccountCode', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'keyword', 'direction', 'targetAccountCode', 'targetAccountName', 'dimensionTag', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.keyword is string && data.keyword.size() >= 1 && data.keyword.size() <= 120 &&
+        data.direction in ['any', 'inflow', 'outflow'] &&
+        data.targetAccountCode is string && data.targetAccountCode.size() >= 1 && data.targetAccountCode.size() <= 24 &&
+        isValidOptStr(data, 'targetAccountName', 160) &&
+        isValidOptStr(data, 'dimensionTag', 64) &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFixedAssetRecord(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'assetKind', 'tag', 'name', 'category', 'acquisitionDate', 'cost', 'residualValue', 'usefulLifeYears', 'method', 'accumulatedDepreciation', 'status', 'assetAccountCode', 'accumDepAccountCode', 'depExpenseAccountCode', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'assetKind', 'tag', 'name', 'category', 'acquisitionDate', 'cost', 'residualValue', 'usefulLifeYears', 'method', 'accumulatedDepreciation', 'status', 'assetAccountCode', 'accumDepAccountCode', 'depExpenseAccountCode', 'leaseLiabilityAccountCode', 'interestExpenseAccountCode', 'annualLeasePayment', 'discountRatePct', 'location', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.assetKind in ['ppe', 'intangible', 'lease_rou'] &&
+        data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() <= 80 &&
+        data.acquisitionDate is string && data.acquisitionDate.size() <= 16 &&
+        data.cost is number && data.cost >= 0 &&
+        data.residualValue is number && data.residualValue >= 0 &&
+        data.usefulLifeYears is number && data.usefulLifeYears > 0 && data.usefulLifeYears <= 100 &&
+        data.method in ['straight_line', 'declining_balance'] &&
+        data.accumulatedDepreciation is number && data.accumulatedDepreciation >= 0 &&
+        data.status in ['active', 'disposed'] &&
+        data.assetAccountCode is string && data.assetAccountCode.size() <= 24 &&
+        data.accumDepAccountCode is string && data.accumDepAccountCode.size() <= 24 &&
+        data.depExpenseAccountCode is string && data.depExpenseAccountCode.size() <= 24 &&
+        isValidOptStr(data, 'leaseLiabilityAccountCode', 24) &&
+        isValidOptStr(data, 'interestExpenseAccountCode', 24) &&
+        isValidOptNum(data, 'annualLeasePayment') &&
+        isValidOptNum(data, 'discountRatePct') &&
+        isValidOptStr(data, 'location', 120) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBudgetLine(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'fiscalYear', 'period', 'accountCode', 'accountName', 'budgetAmount', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'fiscalYear', 'period', 'accountCode', 'accountName', 'budgetAmount', 'dimensionTag', 'notes', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 16 &&
+        data.period is string && data.period.size() >= 4 && data.period.size() <= 24 &&
+        data.accountCode is string && data.accountCode.size() >= 1 && data.accountCode.size() <= 24 &&
+        data.accountName is string && data.accountName.size() <= 180 &&
+        data.budgetAmount is number &&
+        isValidOptStr(data, 'dimensionTag', 64) &&
+        isValidOptStr(data, 'notes', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDimensionTag(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'type', 'code', 'name', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'type', 'code', 'name', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.type in ['department', 'branch', 'project', 'grant'] &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 32 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecurringTemplate(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'frequency', 'nextRunDate', 'journalCode', 'description', 'lines', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'name', 'frequency', 'nextRunDate', 'journalCode', 'description', 'lines', 'isActive', 'lastRunDate', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.frequency in ['monthly', 'quarterly', 'annual'] &&
+        data.nextRunDate is string && data.nextRunDate.size() <= 16 &&
+        data.journalCode is string && data.journalCode.size() <= 24 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+        data.lines is list && data.lines.size() >= 2 && data.lines.size() <= 40 && data.lines[0] is map &&
+        data.isActive is bool &&
+        isValidOptStr(data, 'lastRunDate', 16) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'sku', 'name', 'unit', 'quantityOnHand', 'averageUnitCost', 'inventoryAccountCode', 'cogsAccountCode', 'reorderLevel', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'sku', 'name', 'unit', 'quantityOnHand', 'averageUnitCost', 'inventoryAccountCode', 'cogsAccountCode', 'reorderLevel', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) && isValidId(data.ownerId) &&
+        data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        data.quantityOnHand is number && data.quantityOnHand >= 0 &&
+        data.averageUnitCost is number && data.averageUnitCost >= 0 &&
+        data.inventoryAccountCode is string && data.inventoryAccountCode.size() <= 24 &&
+        data.cogsAccountCode is string && data.cogsAccountCode.size() <= 24 &&
+        data.reorderLevel is number && data.reorderLevel >= 0 &&
+        data.isActive is bool &&
         data.updatedAt is timestamp;
     }
 
@@ -576,7 +734,7 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'onboardingComplete', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'legalForm', 'registrationNumber', 'country', 'regulatoryJurisdiction', 'functionalCurrency', 'presentationCurrency', 'fiscalYear', 'fiscalYearStart', 'fiscalYearEnd', 'reportingPeriod', 'taxRegime', 'statementFormat', 'coaTemplate', 'primaryFrameworkId', 'frameworkVariant', 'earlyAdoptIfrs18', 'hasSampleData', 'parentOrgId', 'ownershipPct', 'onboardingComplete', 'updatedAt']);
       allow delete: if isVerified() && isValidId(orgId) && (existing().ownerId == request.auth.uid || isAdmin());
 
       // ---------- Organization Subcollections (Master Gate Enforced) ----------
@@ -682,9 +840,9 @@ service cloud.firestore {
             incoming().updatedAt == request.time &&
             (
               (existing().status == 'draft' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'date', 'period', 'journalCode', 'treatmentTopic', 'lines', 'totalDebit', 'totalCredit', 'updatedAt'])) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'date', 'period', 'journalCode', 'treatmentTopic', 'lines', 'totalDebit', 'totalCredit', 'attachmentName', 'attachmentUrl', 'updatedAt'])) ||
               (existing().status == 'posted' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'reversedByEntryId', 'updatedAt'])) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedByUid', 'description', 'reference', 'reversedByEntryId', 'attachmentName', 'attachmentUrl', 'updatedAt'])) ||
               (existing().status == 'approved' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['reversedByEntryId', 'updatedAt']))
             )
@@ -814,6 +972,106 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['memberUid', 'displayName', 'role', 'status', 'updatedAt']);
         allow delete: if isVerified() && isValidId(orgId) && isValidId(memberId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      // ---------- ERP Operational Subcollections ----------
+      match /contacts/{contactId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(contactId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(contactId) && isValidContact(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(contactId) && isValidContact(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(contactId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /commercial_documents/{docId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(docId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(docId) && isValidCommercialDocument(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(docId) && isValidCommercialDocument(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(docId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) && existing().status == 'draft';
+      }
+
+      match /bank_lines/{lineId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(lineId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(lineId) && isValidBankStatementLine(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(lineId) && isValidBankStatementLine(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(lineId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /bank_rules/{ruleId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(ruleId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(ruleId) && isValidBankMatchRule(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(ruleId) && isValidBankMatchRule(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(ruleId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /fixed_assets/{assetId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(assetId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(assetId) && isValidFixedAssetRecord(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(assetId) && isValidFixedAssetRecord(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(assetId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /budgets/{budgetId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(budgetId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(budgetId) && isValidBudgetLine(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(budgetId) && isValidBudgetLine(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(budgetId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /dimensions/{dimId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(dimId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(dimId) && isValidDimensionTag(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(dimId) && isValidDimensionTag(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(dimId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /recurring_templates/{templateId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(templateId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(templateId) && isValidRecurringTemplate(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(templateId) && isValidRecurringTemplate(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(templateId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
+      }
+
+      match /inventory_items/{itemId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(itemId) && ((resource == null && isOrgOwner(orgId)) || (resource != null && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId)));
+        allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isOrgMemberOrOwner(orgId);
+        allow create: if isVerified() && isValidId(orgId) && isValidId(itemId) && isValidInventoryItem(incoming()) &&
+          incoming().ownerId == request.auth.uid && isOrgOwner(orgId) && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(orgId) && isValidId(itemId) && isValidInventoryItem(incoming()) &&
+          (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId) &&
+          incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(itemId) && (existing().ownerId == request.auth.uid || isAdmin()) && isOrgOwner(orgId);
       }
     }
   }

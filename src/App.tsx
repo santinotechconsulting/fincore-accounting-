@@ -2,21 +2,33 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   ArrowLeftRight,
+  BarChart3,
   BookMarked,
   BookOpen,
+  Boxes,
   Building2,
   ClipboardCheck,
   FileSpreadsheet,
   GitCompare,
+  Landmark,
   Layers,
   LayoutDashboard,
   ListTree,
   LogOut,
   Menu,
+  Network,
+  Package,
   Plus,
+  ReceiptText,
+  Scale,
   X,
 } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
+import {
+  EMPTY_ERP_BUNDLE,
+  ErpBundle,
+  loadErpBundle,
+} from './lib/erpService';
 import {
   ensureUserProfile,
   loadMoreJournalEntries,
@@ -32,6 +44,7 @@ import {
 import { getFrameworkDisplayName } from './data/frameworksCatalog';
 import {
   buildDemoBundle,
+  buildDemoErpBundle,
   buildDemoOrganizations,
   clearDemoSession,
   DEMO_EXPIRY_LABEL,
@@ -57,18 +70,46 @@ import { StandardsLibraryView } from './components/StandardsLibraryView';
 import { FrameworkSwitchingView } from './components/FrameworkSwitchingView';
 import { ComplianceValidationView } from './components/ComplianceValidationView';
 import { OrganizationSettingsView } from './components/OrganizationSettingsView';
+import { SubLedgerView } from './components/SubLedgerView';
+import { BankReconView } from './components/BankReconView';
+import { AssetsLeasesView } from './components/AssetsLeasesView';
+import { InventoryView } from './components/InventoryView';
+import { PlanningAnalyticsView } from './components/PlanningAnalyticsView';
+import { TaxFilingView } from './components/TaxFilingView';
+import { ConsolidationView } from './components/ConsolidationView';
 
-const NAV_ITEMS: { id: AppSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'frameworks', label: 'Framework Config', icon: Layers },
-  { id: 'coa', label: 'Chart of Accounts', icon: ListTree },
-  { id: 'journals', label: 'Journals & Ledger', icon: BookOpen },
-  { id: 'reports', label: 'Financial Reports', icon: FileSpreadsheet },
-  { id: 'multi_gaap', label: 'Multi-GAAP Bridge', icon: GitCompare },
-  { id: 'standards', label: 'Standards Library', icon: BookMarked },
-  { id: 'switching', label: 'Framework Switch', icon: ArrowLeftRight },
-  { id: 'compliance', label: 'Compliance Check', icon: ClipboardCheck },
-  { id: 'settings', label: 'Organizations', icon: Building2 },
+interface NavItem {
+  id: AppSection;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  group: 'Core Ledger' | 'Operations' | 'Planning & Tax' | 'Group & Governance';
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Core Ledger' },
+  { id: 'coa', label: 'Chart of Accounts', icon: ListTree, group: 'Core Ledger' },
+  { id: 'journals', label: 'Journals & Ledger', icon: BookOpen, group: 'Core Ledger' },
+  { id: 'reports', label: 'Financial Reports', icon: FileSpreadsheet, group: 'Core Ledger' },
+  { id: 'subledger', label: 'AR / AP & Invoicing', icon: ReceiptText, group: 'Operations' },
+  { id: 'banking', label: 'Bank Reconciliation', icon: Landmark, group: 'Operations' },
+  { id: 'assets', label: 'Fixed Assets & Leases', icon: Boxes, group: 'Operations' },
+  { id: 'inventory', label: 'Inventory & Payroll', icon: Package, group: 'Operations' },
+  { id: 'planning', label: 'Budgets & Forecasting', icon: BarChart3, group: 'Planning & Tax' },
+  { id: 'tax', label: 'Tax Filing & E-Invoice', icon: Scale, group: 'Planning & Tax' },
+  { id: 'multi_gaap', label: 'Multi-GAAP Bridge', icon: GitCompare, group: 'Group & Governance' },
+  { id: 'consolidation', label: 'Group Consolidation', icon: Network, group: 'Group & Governance' },
+  { id: 'frameworks', label: 'Framework Config', icon: Layers, group: 'Group & Governance' },
+  { id: 'switching', label: 'Framework Switch', icon: ArrowLeftRight, group: 'Group & Governance' },
+  { id: 'standards', label: 'Standards Library', icon: BookMarked, group: 'Group & Governance' },
+  { id: 'compliance', label: 'Compliance Check', icon: ClipboardCheck, group: 'Group & Governance' },
+  { id: 'settings', label: 'Organizations', icon: Building2, group: 'Group & Governance' },
+];
+
+const NAV_GROUPS: NavItem['group'][] = [
+  'Core Ledger',
+  'Operations',
+  'Planning & Tax',
+  'Group & Governance',
 ];
 
 const EMPTY_BUNDLE: OrganizationBundle = {
@@ -109,6 +150,7 @@ function FinCoreApp() {
   const [loadingBundle, setLoadingBundle] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [bundle, setBundle] = useState<OrganizationBundle>(EMPTY_BUNDLE);
+  const [erpBundle, setErpBundle] = useState<ErpBundle>(EMPTY_ERP_BUNDLE);
   const [section, setSection] = useState<AppSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -126,6 +168,7 @@ function FinCoreApp() {
     setOrganizations(demoOrgs);
     setActiveOrgId(demoOrgs[0].id);
     setBundle(buildDemoBundle(demoOrgs[0]));
+    setErpBundle(buildDemoErpBundle(demoOrgs[0]));
     setShowOnboarding(false);
     setSection('dashboard');
   }, []);
@@ -136,6 +179,7 @@ function FinCoreApp() {
     setOrganizations([]);
     setActiveOrgId(null);
     setBundle(EMPTY_BUNDLE);
+    setErpBundle(EMPTY_ERP_BUNDLE);
     setShowOnboarding(false);
     setSection('dashboard');
     if (message) setDemoError(message);
@@ -179,14 +223,19 @@ function FinCoreApp() {
       const targetOrg = buildDemoOrganizations().find((o) => o.id === targetId);
       if (targetOrg) {
         setBundle(buildDemoBundle(targetOrg));
+        setErpBundle(buildDemoErpBundle(targetOrg));
       }
       return;
     }
     setLoadingBundle(true);
     setDataError(null);
     try {
-      const data = await loadOrganizationBundle(targetId);
+      const [data, erp] = await Promise.all([
+        loadOrganizationBundle(targetId),
+        loadErpBundle(targetId),
+      ]);
       setBundle(data);
+      setErpBundle(erp);
     } catch (err) {
       setDataError(
         err instanceof Error
@@ -263,6 +312,7 @@ function FinCoreApp() {
         setOrganizations([]);
         setActiveOrgId(null);
         setBundle(EMPTY_BUNDLE);
+        setErpBundle(EMPTY_ERP_BUNDLE);
       }
     });
     return unsub;
@@ -435,25 +485,34 @@ function FinCoreApp() {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setSection(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-emerald-900 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
+          {NAV_GROUPS.map((group) => (
+            <div key={group}>
+              <div className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {group}
+              </div>
+              <div className="space-y-0.5">
+                {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+                  const Icon = item.icon;
+                  const active = section === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setSection(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-900 text-white'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         {/* User Footer */}
@@ -609,10 +668,90 @@ function FinCoreApp() {
                   accounts={bundle.accounts}
                   journals={bundle.journals}
                   fiscalPeriods={bundle.fiscalPeriods}
+                  dimensions={erpBundle.dimensions}
                   journalsTruncated={bundle.journalsTruncated}
                   onLoadMoreJournals={handleLoadMoreJournals}
                   userName={userName}
                   onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'subledger' && (
+                <SubLedgerView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  contacts={erpBundle.contacts}
+                  documents={erpBundle.commercialDocs}
+                  dimensions={erpBundle.dimensions}
+                  userName={userName}
+                  onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'banking' && (
+                <BankReconView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  journals={bundle.journals}
+                  bankLines={erpBundle.bankLines}
+                  bankRules={erpBundle.bankRules}
+                  userName={userName}
+                  onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'assets' && (
+                <AssetsLeasesView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  assets={erpBundle.fixedAssets}
+                  userName={userName}
+                  onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'inventory' && (
+                <InventoryView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  items={erpBundle.inventoryItems}
+                  userName={userName}
+                  onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'planning' && (
+                <PlanningAnalyticsView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  journals={bundle.journals}
+                  documents={erpBundle.commercialDocs}
+                  openingCash={statements.endingCash}
+                  budgets={erpBundle.budgets}
+                  dimensions={erpBundle.dimensions}
+                  recurringTemplates={erpBundle.recurringTemplates}
+                  userName={userName}
+                  onRefresh={() => refreshBundle(activeOrg.id)}
+                />
+              )}
+              {section === 'tax' && (
+                <TaxFilingView
+                  key={activeOrg.id}
+                  org={activeOrg}
+                  accounts={bundle.accounts}
+                  journals={bundle.journals}
+                  documents={erpBundle.commercialDocs}
+                />
+              )}
+              {section === 'consolidation' && (
+                <ConsolidationView
+                  key={activeOrg.id}
+                  activeOrg={activeOrg}
+                  organizations={organizations}
+                  activeAccounts={bundle.accounts}
+                  activeJournals={bundle.journals}
+                  fxRates={bundle.fxRates}
+                  demoMode={demoMode}
                 />
               )}
               {section === 'reports' && (

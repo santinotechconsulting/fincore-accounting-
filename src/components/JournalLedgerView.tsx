@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Calculator, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import {
   ChartOfAccount,
+  DimensionTag,
   FiscalPeriod,
   JournalEntry,
   JournalLine,
@@ -27,6 +28,7 @@ interface Props {
   accounts: ChartOfAccount[];
   journals: JournalEntry[];
   fiscalPeriods?: FiscalPeriod[];
+  dimensions?: DimensionTag[];
   journalsTruncated?: boolean;
   onLoadMoreJournals?: () => Promise<void>;
   userName: string;
@@ -38,6 +40,7 @@ export function JournalLedgerView({
   accounts,
   journals,
   fiscalPeriods = [],
+  dimensions = [],
   journalsTruncated = false,
   onLoadMoreJournals,
   userName,
@@ -60,6 +63,8 @@ export function JournalLedgerView({
   const [description, setDescription] = useState('');
   const [reference, setReference] = useState('');
   const [treatmentTopic, setTreatmentTopic] = useState('Operations');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [attachmentUrl, setAttachmentUrl] = useState('');
   const [submitStatus, setSubmitStatus] = useState<'draft' | 'posted'>('posted');
   const [lines, setLines] = useState<JournalLine[]>([
     { accountCode: activeAccounts[0]?.code || '', accountName: activeAccounts[0]?.name || '', debit: 0, credit: 0, memo: '' },
@@ -118,6 +123,8 @@ export function JournalLedgerView({
     setDescription('');
     setReference('');
     setTreatmentTopic('Operations');
+    setAttachmentName('');
+    setAttachmentUrl('');
     setSubmitStatus('posted');
     setLines([
       { accountCode: activeAccounts[0]?.code || '', accountName: activeAccounts[0]?.name || '', debit: 0, credit: 0, memo: '' },
@@ -147,6 +154,8 @@ export function JournalLedgerView({
     setDescription(entry.description);
     setReference(entry.reference || '');
     setTreatmentTopic(entry.treatmentTopic || 'Operations');
+    setAttachmentName(entry.attachmentName || '');
+    setAttachmentUrl(entry.attachmentUrl || '');
     setSubmitStatus('draft');
     setLines(entry.lines.map((l) => ({ ...l })));
     setShowNewForm(true);
@@ -194,6 +203,8 @@ export function JournalLedgerView({
           lines: cleanLines,
           totalDebit,
           totalCredit,
+          attachmentName: attachmentName.trim(),
+          attachmentUrl: attachmentUrl.trim(),
         });
         if (submitStatus === 'posted') {
           await updateJournalStatus(org.id, editingEntryId, 'posted');
@@ -215,6 +226,8 @@ export function JournalLedgerView({
           totalCredit,
           lines: cleanLines,
           preparedBy: userName,
+          attachmentName: attachmentName.trim() || undefined,
+          attachmentUrl: attachmentUrl.trim() || undefined,
         });
         setFeedback({
           type: 'ok',
@@ -231,10 +244,17 @@ export function JournalLedgerView({
   };
 
   const handleApprove = async (entry: JournalEntry) => {
+    const isSelfApproval = entry.preparedBy === userName;
     setSaving(true);
     try {
       await updateJournalStatus(org.id, entry.id, 'approved', userName);
       await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text: isSelfApproval
+          ? `Approved ${entry.entryNumber} (Maker-Checker note: self-approved by preparer — assign a second reviewer for multi-user segregation of duties).`
+          : `Approved ${entry.entryNumber}.`,
+      });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Unable to approve journal entry.' });
     } finally {
@@ -579,6 +599,25 @@ export function JournalLedgerView({
                 <option value="draft">Draft</option>
               </select>
             </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">Supporting Attachment Label (Optional)</label>
+              <input
+                value={attachmentName}
+                onChange={(e) => setAttachmentName(e.target.value)}
+                placeholder="e.g., Invoice-PDF / Board-Resolution.pdf"
+                className="w-full px-3 py-2 text-sm border border-slate-300"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">Attachment Document URL (Optional)</label>
+              <input
+                type="url"
+                value={attachmentUrl}
+                onChange={(e) => setAttachmentUrl(e.target.value)}
+                placeholder="https://drive.google.com/..."
+                className="w-full px-3 py-2 text-sm border border-slate-300"
+              />
+            </div>
           </div>
 
           <div className="overflow-x-auto border border-slate-200">
@@ -587,6 +626,7 @@ export function JournalLedgerView({
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500">
                   <th className="py-2 px-3">Account</th>
                   <th className="py-2 px-3">Line Memo</th>
+                  {dimensions.length > 0 && <th className="py-2 px-3 w-36">Dimension</th>}
                   <th className="py-2 px-3 text-right w-36">Debit</th>
                   <th className="py-2 px-3 text-right w-36">Credit</th>
                   <th className="py-2 px-2 w-10"></th>
@@ -617,6 +657,20 @@ export function JournalLedgerView({
                         className="w-full px-2 py-1.5 text-xs border border-slate-300"
                       />
                     </td>
+                    {dimensions.length > 0 && (
+                      <td className="p-2">
+                        <select
+                          value={line.dimensionTag || ''}
+                          onChange={(e) => updateLine(idx, { dimensionTag: e.target.value || undefined })}
+                          className="w-full px-2 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                        >
+                          <option value="">—</option>
+                          {dimensions.map((d) => (
+                            <option key={d.id} value={d.code}>{d.code}</option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
                     <td className="p-2">
                       <input
                         type="number"
@@ -653,7 +707,7 @@ export function JournalLedgerView({
               </tbody>
               <tfoot>
                 <tr className="bg-slate-50 border-t border-slate-200 text-xs font-semibold">
-                  <td className="py-2 px-3" colSpan={2}>
+                  <td className="py-2 px-3" colSpan={dimensions.length > 0 ? 3 : 2}>
                     <button
                       type="button"
                       onClick={() =>
@@ -733,6 +787,18 @@ export function JournalLedgerView({
                         {je.isSample ? ' · Illustrative opening entry' : ''}
                       </div>
                       <h4 className="mt-1 text-sm font-semibold text-slate-900">{je.description}</h4>
+                      {(je.attachmentName || je.attachmentUrl) && (
+                        <div className="mt-1 text-[11px] font-mono text-slate-500">
+                          Attachment:{' '}
+                          {je.attachmentUrl ? (
+                            <a href={je.attachmentUrl} target="_blank" rel="noreferrer" className="text-emerald-900 underline">
+                              {je.attachmentName || 'View document'}
+                            </a>
+                          ) : (
+                            je.attachmentName
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <span className="font-mono tabular-nums font-medium text-slate-900">
